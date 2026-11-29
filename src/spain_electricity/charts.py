@@ -515,3 +515,43 @@ def profiles_chart(summary: pd.DataFrame, theme: ChartTheme) -> alt.Chart:
         )
         .properties(height=300, title=_title("Daily demand profiles", theme=theme))
     )
+
+
+def residual_monitor_chart(data: pd.DataFrame, theme: ChartTheme) -> alt.LayerChart:
+    """Show signed residuals against their thresholds, colored by hourly readiness."""
+    names = ["Within threshold", "Deviation alert", "Provisional hour", "Missing weather", "No estimate"]
+    colors = [theme.slots[2], "#d94841", "#c78a12", "#7c6fd1", "#8492a6"]
+    color = alt.Color(
+        "state:N",
+        title="Hourly status",
+        scale=alt.Scale(domain=names, range=colors),
+        legend=alt.Legend(orient="top", columns=2, labelLimit=0),
+    )
+    base = alt.Chart(data).encode(x=alt.X("hour_utc:T", title="Hour (UTC)", axis=_time_axis(HOUR_FORMAT)))
+    band = base.mark_area(color=theme.ink, opacity=0.06).encode(
+        y=alt.Y("negative_threshold:Q", title="Deviation (MW)"), y2="alert_threshold_mw:Q"
+    )
+    bounds = (
+        base.transform_fold(["negative_threshold", "alert_threshold_mw"], as_=["bound", "limit"])
+        .mark_line(color=theme.ink, strokeDash=[5, 4], opacity=0.6)
+        .encode(y="limit:Q", detail="bound:N")
+    )
+    residual = base.mark_line(color=theme.slots[0], invalid="break-paths-show-domains").encode(
+        y="demand_error_mw:Q"
+    )
+    points = base.mark_circle(size=65).encode(
+        y="demand_error_mw:Q",
+        color=color,
+        tooltip=[
+            alt.Tooltip("hour_utc:T", title="Hour UTC", format=TOOLTIP_TIME_FORMAT),
+            alt.Tooltip("state:N", title="State"),
+            alt.Tooltip("demand_error_mw:Q", title="Residual MW", format=",.0f"),
+            alt.Tooltip("alert_threshold_mw:Q", title="Threshold MW", format=",.0f"),
+        ],
+    )
+    zero = alt.Chart(pd.DataFrame({"zero": [0]})).mark_rule(color=theme.ink, opacity=0.3).encode(y="zero:Q")
+    # A single layered view fits the container, including its legend and axes.
+    return alt.layer(band, bounds, zero, residual, points).properties(
+        height=360,
+        title=_title("Demand deviation", "Dashed lines: screening limits", theme),
+    )

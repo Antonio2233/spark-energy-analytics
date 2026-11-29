@@ -234,6 +234,23 @@ def load_metadata(paths: DataPaths) -> dict | None:
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
 
+def monitoring_config(paths: DataPaths, *, live: bool) -> dict | None:
+    """Use the saved update for live inference; keep replay on the main evaluation model."""
+    report = load_metadata(paths)
+    if report is None:
+        return None
+    folder = paths.models / "demand"
+    update = report.get("update")
+    updated = live and bool(update) and (folder / "update" / "pipeline" / "metadata" / "_SUCCESS").exists()
+    return {
+        "pipeline": folder / "update" / "pipeline" if updated else folder / "pipeline",
+        "version": "update" if updated else "main",
+        "train_until": update["train_until"] if updated else "2025-12-31",
+        "output": "hourly_update" if updated else "hourly",
+        "threshold": report["alert_threshold_mw"],
+    }
+
+
 def _alert_rate(scored: DataFrame, threshold: float) -> float:
     """Share of hours whose absolute model error exceeds the alert threshold."""
     return float(

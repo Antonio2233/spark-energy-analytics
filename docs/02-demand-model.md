@@ -134,7 +134,7 @@ Restart the streaming job after training:
 uv run python scripts/run_stream.py
 ```
 
-When a saved model exists, a third query starts. It aggregates unique 5-minute readings into 1-hour windows, with the same two-hour watermark and its own `hourly_demand` checkpoint. Each micro-batch joins weather, derives the same calendar features and applies the saved pipeline. The output goes to `data/stream/output/hourly/batch_id=N/`, and readers keep the latest version of each hour.
+When a saved model exists, a third query starts. It aggregates unique 5-minute readings into 1-hour windows, with the same two-hour watermark and its own checkpoint: `hourly_demand` for the main model or `hourly_demand_update` for the live update. Each micro-batch joins weather, derives the same calendar features and applies the saved pipeline. Replay/main output goes to `data/stream/output/hourly/batch_id=N/`. The live update uses `data/stream_live/output/hourly_update/batch_id=N/`; readers keep the latest version of each hour within its own sink.
 
 Weather sources:
 
@@ -170,3 +170,8 @@ The tests use local data and no network. They cover:
 - full streaming prediction, and alert behavior for missing, provisional and complete hours;
 - live-weather deduplication and source isolation;
 - rendering the Models and monitoring panels.
+
+
+### Live-model selection
+
+The live controller now selects the saved updated demand pipeline when available, without refitting it. The main 2021-2025 model remains the replay model. Updated estimates have a separate `hourly_update` output and `hourly_demand_update` checkpoint, preserving older/replay state. Each monitored output identifies its model version and training-end date. The existing 2025 alert threshold is retained as a screening rule and must not be mistaken for a confidence bound or calibrated incident probability. See `docs/03-energy-desk.md` for the control panel and operational behavior.

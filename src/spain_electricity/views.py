@@ -17,6 +17,7 @@ from pyspark.sql import functions as F
 
 from spain_electricity.capture import REE_LANDING
 from spain_electricity.config import DataPaths
+from spain_electricity.models import monitoring_config
 from spain_electricity.storage import completed_batches, has_parquet, latest_per_key
 
 DATASETS = ("generation", "demand_forecast", "market_price", "weather", "gas_price", "hourly_features")
@@ -201,9 +202,15 @@ def live_windows(spark: SparkSession, paths: DataPaths) -> pd.DataFrame:
     return _latest_stream_rows(spark, str(path.resolve()), versions, "window_start", LIVE_WINDOW_COLUMNS)
 
 
+def monitoring_output(paths: DataPaths) -> Path:
+    """Read the selected live model's sink without mixing it with main-model replay estimates."""
+    config = monitoring_config(paths, live=stream_mode(paths) == "live")
+    return paths.stream_output / (config["output"] if config else "hourly")
+
+
 def live_predictions(spark: SparkSession, paths: DataPaths) -> pd.DataFrame:
     """Return 48 hourly states, reusing results while committed batch versions are unchanged."""
-    path = paths.stream_output / "hourly"
+    path = monitoring_output(paths)
     versions = _batch_versions(path)
     if not versions:
         return pd.DataFrame()

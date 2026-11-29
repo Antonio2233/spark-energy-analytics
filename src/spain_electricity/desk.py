@@ -164,7 +164,7 @@ def snapshot(
     if gas is not None:
         gas = gas.select(F.col("delivery_date").alias("local_date"), "gas_price_eur_mwh")
     timeline = _join_optional(timeline, gas, "local_date", ["gas_price_eur_mwh"])
-    model_path = paths.stream_output / "hourly"
+    model_path = views.monitoring_output(paths)
     estimates = None
     batches = completed_batches(model_path)
     if mode == "historical":
