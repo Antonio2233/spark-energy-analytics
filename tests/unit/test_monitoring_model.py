@@ -16,6 +16,7 @@ def test_updated_model_is_live_only_and_has_separate_sink(paths):
     assert live["pipeline"] == folder / "update" / "pipeline"
     assert live["output"] != replay["output"]
     assert replay["version"] == "main" and replay["output"] == "hourly"
+    assert replay["train_until"] == "2025-12-31"
     assert live["threshold"] == replay["threshold"] == 50
     (folder / "update" / "pipeline" / "metadata" / "_SUCCESS").unlink()
     assert monitoring_config(paths, live=True)["version"] == "main"

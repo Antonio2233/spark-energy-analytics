@@ -137,7 +137,8 @@ def render_monitoring(frame: pd.DataFrame, theme: charts.ChartTheme, *, historic
             width="stretch",
         )
     st.caption(
-        "The threshold is the saved 99th percentile of 2025 validation errors. "
+        "The threshold is the 99th percentile of the main model's 2025 validation errors; the live update "
+        "reuses it. "
         "It is a screening rule, not a confidence interval. Model bias can also trigger alerts; "
         "missing weather and incomplete hours never do."
     )

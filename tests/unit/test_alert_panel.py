@@ -42,13 +42,18 @@ def test_panel_does_not_count_incomplete_or_missing_hours_as_alerts():
     assert "negative_threshold" in str(spec) and "demand_error_mw" in str(spec)
 
 
+def render_panel(rows):
+    """AppTest script: imports live inside, because the script runs outside this module."""
+    from spain_electricity.alert_ui import render_monitoring
+    from spain_electricity.charts import LIGHT
+
+    render_monitoring(rows, LIGHT)
+
+
 def test_panel_renders_missing_latest_hour_and_collapsed_audit():
-    app = AppTest.from_string(
-        "from spain_electricity.alert_ui import render_monitoring\n"
-        "from spain_electricity.charts import LIGHT\n"
-        "from tests.unit.test_alert_panel import monitoring_rows\n"
-        "render_monitoring(monitoring_rows(), LIGHT)\n"
-    ).run()
+    # Rows are passed in, not imported from tests/: tests is not a package, so that import
+    # only worked when the repository root happened to be on sys.path.
+    app = AppTest.from_function(render_panel, args=(monitoring_rows(),)).run()
     assert not app.exception
     values = {metric.label: metric.value for metric in app.metric}
     assert values["Flagged hours"] == "1"

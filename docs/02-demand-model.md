@@ -60,8 +60,8 @@ The model is scored against two baselines on identical hours. An hour missing ei
 
 The saved report gives MAE, RMSE, R² and the bias (actual minus estimate). `data/models/demand/` holds:
 
-- the refit `PipelineModel`, the one the streaming job applies;
-- in `update/`, the update's `PipelineModel` and its November predictions, which also hold the 2021–2025 model's estimates for the same hours;
+- the refit `PipelineModel`, which replay monitoring applies;
+- in `update/`, the update's `PipelineModel`, which live monitoring applies, and its November predictions, which also hold the 2021–2025 model's estimates for the same hours;
 - candidate scores, paired metrics, feature weights and the audit;
 - evaluation predictions. Only the test ones come from the saved model; the validation ones come from the 2021–2024 fit.
 
@@ -136,6 +136,8 @@ uv run python scripts/run_stream.py
 
 When a saved model exists, a third query starts. It aggregates unique 5-minute readings into 1-hour windows, with the same two-hour watermark and its own checkpoint: `hourly_demand` for the main model or `hourly_demand_update` for the live update. Each micro-batch joins weather, derives the same calendar features and applies the saved pipeline. Replay/main output goes to `data/stream/output/hourly/batch_id=N/`. The live update uses `data/stream_live/output/hourly_update/batch_id=N/`; readers keep the latest version of each hour within its own sink.
 
+Live monitoring applies the saved update, trained through October 2026, and replay keeps the 2021–2025 model (`models.monitoring_config`). Nothing is refit when the stream starts; without a complete update, live falls back to the main model. Each output row records `model_version` and `model_train_until`. An already-running stream keeps the pipeline it loaded, so restart it after retraining.
+
 Weather sources:
 
 - **Replay:** historical processed weather.
@@ -170,8 +172,3 @@ The tests use local data and no network. They cover:
 - full streaming prediction, and alert behavior for missing, provisional and complete hours;
 - live-weather deduplication and source isolation;
 - rendering the Models and monitoring panels.
-
-
-### Live-model selection
-
-The live controller now selects the saved updated demand pipeline when available, without refitting it. The main 2021-2025 model remains the replay model. Updated estimates have a separate `hourly_update` output and `hourly_demand_update` checkpoint, preserving older/replay state. Each monitored output identifies its model version and training-end date. The existing 2025 alert threshold is retained as a screening rule and must not be mistaken for a confidence bound or calibrated incident probability. See `docs/03-energy-desk.md` for the control panel and operational behavior.

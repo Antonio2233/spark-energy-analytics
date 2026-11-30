@@ -245,7 +245,8 @@ def monitoring_config(paths: DataPaths, *, live: bool) -> dict | None:
     return {
         "pipeline": folder / "update" / "pipeline" if updated else folder / "pipeline",
         "version": "update" if updated else "main",
-        "train_until": update["train_until"] if updated else "2025-12-31",
+        # The main model is refit through the end of the validation year.
+        "train_until": update["train_until"] if updated else f"{SPLITS['validation'][1]}-12-31",
         "output": "hourly_update" if updated else "hourly",
         "threshold": report["alert_threshold_mw"],
     }
