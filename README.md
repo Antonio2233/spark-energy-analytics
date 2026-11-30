@@ -1,5 +1,7 @@
 # Electricity demand, generation mix and price in Spain with Spark
 
+[![CI](https://github.com/Antonio2233/spark-energy-analytics/actions/workflows/ci.yml/badge.svg)](https://github.com/Antonio2233/spark-energy-analytics/actions/workflows/ci.yml)
+
 Final project for the Big Data course (UMA Master's). We combine Red Eléctrica's data (demand, generation by technology and price) with weather and the natural gas price. With Spark ML we explain the hourly demand, generation mix and price from the 2021–2026 history. With Structured Streaming we follow the system in real time and raise alerts when it departs from what is expected.
 
 ## Documentation
@@ -157,6 +159,8 @@ Open the Live tab: a past day lands every 30 seconds and the stream processes it
 uv run pytest -m "not integration"   # unit tests
 uv run pytest -m integration         # end-to-end Spark, streaming and UI tests
 ```
+
+GitHub Actions runs Ruff and both test sets on every pull request and every push to `main` (`.github/workflows/ci.yml`).
 
 ## Layout
 

@@ -144,6 +144,7 @@ final_project/
 ├── README_MAC.md             native macOS setup and launch
 ├── pyproject.toml            dependencies, managed with uv
 ├── uv.lock                   exact versions; versioned
+├── .github/workflows/ci.yml  GitHub Actions: Ruff, unit and integration tests
 ├── docs/plan.md              project plan
 ├── docs/01-how-it-works.md   phase 1 explained: scripts, datasets, streaming job, UI
 ├── docs/02-demand-model.md   demand model, baselines and hourly monitoring
@@ -290,16 +291,18 @@ The Energy Desk adds `desk.py`, `desk_ui.py`, `runtime_ui.py` and `live_runtime.
   - the price moving from hourly to quarter-hourly.
 - **Commands:** `uv run pytest -m "not integration"` and `uv run pytest -m integration`.
 
-## Continuous integration (iteration 3)
+## Continuous integration
 
-GitHub Actions in `.github/workflows/ci.yml`, with these steps:
+GitHub Actions runs `.github/workflows/ci.yml` on every pull request and on every push to `main`:
 
 1. `actions/checkout`.
 2. `actions/setup-java` (Temurin 21).
-3. `astral-sh/setup-uv`.
+3. `astral-sh/setup-uv`, which installs Python 3.13 from `.python-version`.
 4. `uv sync --locked`.
 5. `uv run ruff check .` and `uv run ruff format --check .`.
-6. Unit and integration tests.
+6. `uv run pytest -m "not integration"`, then `uv run pytest -m integration`.
+
+The checkout carries no data except `data/models/`, so every test must pass without downloads. These steps passed locally on a clean checkout of `main` on 2026-11-30: 171 unit and 24 integration tests.
 
 ## uv commands
 
