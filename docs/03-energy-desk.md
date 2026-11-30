@@ -24,7 +24,7 @@ For normal operation, start the application once:
 uv run streamlit run app/streamlit_app.py
 ```
 
-In the sidebar choose **Data source → Real time**. A background controller starts the first capture and the Structured Streaming queries automatically. The page stays responsive while connecting and offers a retry action on failure. Choose **Historical** to select a downloaded local day; this view reads batch generation and saved evaluation estimates without requiring replay commands. Model evaluation estimates are available for sampled 2025/2026 dates and remain unavailable for other dates.
+In the sidebar choose **Data source → Real time**. A background controller starts the first capture and the Structured Streaming queries automatically. The page stays responsive while connecting and offers a retry action on failure. Choose **Historical** to select a downloaded local day; this view reads batch generation and saved evaluation estimates without requiring replay commands. Saved evaluation estimates cover the paired hours of 2025 (from the 2021–2024 fit that was selected) and of 2026 up to 23 November (from the model refit on 2021–2025); other dates have no estimate.
 
 Capture polls generation and weather every five minutes. Market context adds daily REData price and peninsular forecast snapshots, throttled to at most once per 15 minutes. Files land atomically. Failed market refreshes retain the previous snapshot, and source matching/freshness remains visible. A missing same-day gas reference is refreshed in an isolated, committed daily snapshot; failures leave other sources running and retry after 30 minutes. A matching existing gas reference is reused, so gas workbooks are not polled every five minutes.
 
@@ -81,3 +81,18 @@ The control panel shows the newest hour's state, flagged/evaluable-hour counts, 
 Live monitoring uses the already-trained updated demand pipeline (through October 2026) when available. No retraining is triggered by the UI. Replay keeps the main pipeline, and historical views retain their saved evaluation results. The existing 2025 validation threshold is kept as a screening threshold; it is not optimized on the November test. Model bias and the held-out comparison remain visible in Models.
 
 The updated hourly query writes to `hourly_update` with its own `hourly_demand_update` checkpoint under the selected stream namespace. Existing readings, windows and original hourly state are preserved. The panel and demand chart read the same selected sink. Outputs record `model_version` and `model_train_until`. Restart the app/stream after changing model selection; an already-running query holds its loaded pipeline in memory.
+
+### Acceptance checks (30 November 2026)
+
+Both checks ran in isolated data roots, so no live or replay state of the repository was touched.
+
+- **Replay with alerts.** REE's files for 4–6 September 2026 were replayed and processed with `run_stream.py --available-now`, which used the model refit on 2021–2025.
+  - Of the 48 hours the panel keeps, 26 were within the threshold, 21 raised alerts and 1 was provisional.
+  - The alerts cover 08:00–17:00 UTC on Saturday 5 September and 08:00–18:00 UTC on Sunday 6 September, a hot weekend (33.6 °C at 12:00 UTC on the 5th). Their deviations run from 4,973 to 10,439 MW.
+  - The stream's estimate for 5 September at 12:00 UTC, 26,139.40 MW, equals the saved test prediction: batch and streaming apply the same pipeline to the same features.
+- **One hour in real time.** Capture every five minutes and the stream ran for 65 minutes from 14:08 UTC on 30 November, using the update trained through October 2026: 14 captures and no errors.
+  - The hours before the first capture have no live weather and stay `missing_weather`, as intended.
+  - The first complete hour, 14:00 UTC, had 12 readings and 14.5 °C. Observed demand was 36,294 MW against 30,571 MW expected, a deviation of +5,723 MW, so it raised an alert.
+  - That gap is the 2026 demand level the model has not learned (see `docs/02-demand-model.md`), not a grid incident.
+
+For a demonstration, start Real time about an hour before it is needed: only hours whose weather was captured live can become complete.

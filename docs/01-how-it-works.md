@@ -1,6 +1,6 @@
 # How phase 1 works
 
-Phase 1 gets the data in and makes it visible. It downloads the history of every source, turns it into clean Parquet tables with Spark, follows REE in real time with Spark Structured Streaming, and shows everything in a Streamlit UI. It trains no models yet: the demand and price regressions and the KMeans day types come in phase 2 (see the [project plan](plan.md)).
+Phase 1 gets the data in and makes it visible. It downloads the history of every source, turns it into clean Parquet tables with Spark, follows REE in real time with Spark Structured Streaming, and shows everything in a Streamlit UI. Phase 1 trains no models: the regressions, the KMeans day types and the hourly anomaly monitoring came later, in phases 2 and 3 (see [the demand model](02-demand-model.md), [the Energy Desk](03-energy-desk.md) and [the phase 2 models](04-phase-2-models.md)).
 
 There are two independent paths. The batch path handles the history; the streaming path handles what arrives in real time. They share the same parsing code (`sources/ree_generation.py`, `features.py`) and meet again in the UI.
 
@@ -42,13 +42,14 @@ uv run python scripts/download_history.py --start 2025-01-01 --end 2025-01-31
 | Source | What it holds | Raw file |
 |---|---|---|
 | REE `demanda.ree.es` | Demand and generation by technology, every 5 minutes | one file per day, `ree_generation/YYYY/MM/` |
+| REE `demanda.ree.es` forecast | REE's peninsular demand forecast and scheduled demand, every 5 minutes | one file per day, `ree_forecast/YYYY/MM/` |
 | REE REData | Actual, forecast and scheduled demand; day-ahead market price and PVPC | one file per month, `redata_demand/`, `redata_price/` |
 | Open-Meteo archive | Hourly temperature, solar radiation and wind at 100 m in five cities | one file per city and month, `open_meteo/<city>/` |
 | MIBGAS | Daily natural gas price (`GDAES_D+1`) | one workbook per year, `mibgas/` |
 
 Options:
 
-- `--sources` downloads only some sources (`ree_generation`, `redata_demand`, `redata_price`, `open_meteo`, `mibgas`).
+- `--sources` downloads only some sources (`ree_generation`, `redata_demand`, `redata_price`, `open_meteo`, `mibgas`, `ree_forecast`).
 - `--pause` sets the seconds between requests (1 by default).
 
 Downloads are resumable. A rerun skips a file once its period has settled, and fetches it again if it was written while its day or month was still open. A failed request is retried, then reported, and the rest carry on.
@@ -65,12 +66,13 @@ uv run python scripts/ingest.py
 |---|---|---|
 | `generation` | 5-minute demand and generation mix | 8,928 |
 | `demand_forecast` | 5-minute actual, forecast and scheduled demand (REData) | 8,928 |
+| `peninsular_forecast` | REE's 5-minute peninsular forecast and scheduled demand | 8,928 |
 | `market_price` | Day-ahead price (quarter-hourly) and PVPC (hourly), in long format | 3,720 |
 | `weather` | Hourly weather per city | 3,720 |
 | `gas_price` | Daily gas price per delivery day (the whole 2025 workbook) | 365 |
 | `hourly_features` | All of the above joined by UTC hour | 744 |
 
-`hourly_features` is the table the phase 2 models will read. It has one row per hour:
+`hourly_features` is the table the models read. It has one row per hour:
 
 - demand, generation by technology and renewable share (wind, solar and hydro over demand);
 - REData actual demand and REE's forecast;
@@ -102,13 +104,14 @@ uv run python scripts/replay_history.py --start 2025-01-04 --end 2025-01-10 --de
 
 ### Process it: `scripts/run_stream.py`
 
-Starts two Spark Structured Streaming queries and keeps running until Ctrl+C:
+Starts two Spark Structured Streaming queries, plus a third when a trained demand model exists, and keeps running until Ctrl+C:
 
 1. Every 30 seconds (`--trigger`), it takes the new files in `landing/`, up to 20 per micro-batch (`--max-files`). After a restart it works through the captures it missed in a few batches.
 2. It parses the 5-minute readings, converts them to UTC and adds the renewable share.
 3. It drops duplicates within a 2-hour watermark, because captures repeat the day so far and replayed days overlap by about 6 hours.
 4. The `readings` query appends each reading to `data/stream/output/readings/`.
 5. The `windows` query computes 15-minute windows (mean and peak demand, mean renewable share, number of readings) and writes each micro-batch to `data/stream/output/windows/batch_id=N/`.
+6. With a trained model, the `hourly_demand` query computes 1-hour windows, joins the weather and writes the expected demand and the alert state of each hour. Replay uses the model refit on 2021–2025 and writes to `hourly/`; live capture uses the update trained through October 2026 and writes to `hourly_update/`. See [the demand model](02-demand-model.md).
 
 ```bash
 uv run python scripts/run_stream.py                  # keeps running
@@ -131,8 +134,9 @@ Opens at <http://localhost:8501>. The app starts live capture and streaming when
 |---|---|---|
 | Data status | Rows and time range of every processed dataset, with its source and link; below, the attributes of each dataset (column, Spark type, unit and meaning), streaming outputs included; and the About the data section: every variable and generation technology, its unit and source, and the endpoint the project calls for each source | `data/processed/`, `data/stream/output/`, `catalog.py` |
 | History | Actual demand vs REE forecast, the generation mix as one line per technology (click a name in the legend to highlight it; hover lists every technology at that hour), and day-ahead price vs PVPC, for a range of local dates; the hourly table underneath | `hourly_features` |
-| Live | Latest reading, demand and renewable share; the last 6 hours of streamed 5-minute demand; the latest 15-minute windows. Refreshes every 30 seconds | `data/stream/output/` |
+| Live | The Energy Desk: latest reading, demand, generation mix, prices and weather; streamed 5-minute demand and 15-minute windows; the hourly model estimate against actual demand and the anomaly-control panel. Refreshes every 10 seconds in Real time and Replay | `data/stream_live/output/` (Real time), `data/stream/output/` (Replay), saved predictions (Historical) |
 | Analysis | Daily demand against national temperature, working days apart from weekends and holidays, with a quadratic trend; the correlation between hourly variables, one value per pair | `hourly_features` |
+| Models | Demand, price and renewable share against their baselines, in two versions (refit on 2021–2025, or updated through October 2026), with one month of predictions, the largest errors and the feature weights; the KMeans day types | `data/models/` |
 
 In the sidebar, choose Historical to read a downloaded day, Replay to show `data/stream/output` from the CLI demonstration, or Real time to start the in-app capture and streaming controller. Live status and stale event times are shown in the dashboard. Live state is isolated in `data/stream_live`, and Replay state in `data/stream`. The controller catches up missed days on startup and pauses when no viewer requests live data.
 

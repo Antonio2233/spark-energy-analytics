@@ -78,7 +78,7 @@ Full history:
 | Test (paired) | 7,848 |
 | Refit | 43,799 |
 
-Training, evaluation, the update and saving took 160 s on 12 cores with a 6 GB driver. A second run on the same data reproduced every score exactly. An earlier run that day, before the hourly table was rebuilt, gave slightly different values (2025 MAE 1,084 and 2026 MAE 2,473 MW).
+Training, evaluation, the update and saving took 185 s on 12 cores with a 6 GB driver for the saved run. An earlier run on the same data (160 s) gave exactly the same scores. An earlier run that day, before the hourly table was rebuilt, gave slightly different values (2025 MAE 1,084 and 2026 MAE 2,473 MW).
 
 Validation MAE of the candidates (2025, MW):
 
