@@ -35,9 +35,9 @@ INPUTS = (
 )
 HOUR_NANOSECONDS = 3_600_000_000_000
 VERSION_HELP = (
-    "Both versions use the configuration selected on 2025. The 2021–2025 model is the one saved for "
-    "streaming and is evaluated once on all of 2026. The update adds 2026 to the training data and is "
-    "evaluated, beside the 2021–2025 model, on the same hours after its training period."
+    "Both versions use the configuration selected on 2025. Live monitoring uses the saved update "
+    "when available; replay uses the main model. The main model is evaluated on 2026. The update "
+    "adds 2026 to training and is compared with the main model on identical later hours."
 )
 
 

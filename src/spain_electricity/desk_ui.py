@@ -7,7 +7,7 @@ import pandas as pd
 import streamlit as st
 from pyspark.sql import SparkSession
 
-from spain_electricity import catalog, charts, desk, views
+from spain_electricity import alert_ui, catalog, charts, desk, views
 from spain_electricity.config import DataPaths
 
 STYLE = """
@@ -44,8 +44,19 @@ h2, h3 { letter-spacing: -.025em; }
 """
 
 
+REFRESH_STYLE = """
+<style>
+[data-testid="stMain"] [data-testid="stElementContainer"][data-stale="true"] {
+    opacity: 1 !important;
+    transition: none !important;
+}
+</style>
+"""
+
+
 def apply_style() -> None:
-    """Use the desk's dark styling only when the viewer selects the dark theme."""
+    """Keep existing values readable during refreshes and honor the viewer's color theme."""
+    st.html(REFRESH_STYLE)
     if getattr(getattr(st.context, "theme", None), "type", "light") == "dark":
         st.html(STYLE)
 
@@ -252,52 +263,8 @@ def render_live(
             "conditions at the cities, not at every generation asset."
         )
     with st.container(border=True):
-        st.markdown("**Model risk & operational alerts**")
         predictions = data.monitoring if data.mode == "historical" else views.live_predictions(spark, paths)
-        if predictions.empty:
-            st.info("Hourly estimates will appear when the first matching observations have been processed.")
-        else:
-            latest = predictions.iloc[0]
-            alerts = predictions[predictions.demand_alert.fillna(False)]
-            if latest.prediction_status == "unavailable":
-                st.info(
-                    "No saved model evaluation estimate for this date. Evaluation predictions cover sampled "
-                    "2025/2026 dates; missing estimates remain unavailable."
-                )
-            elif latest.prediction_status == "missing_weather":
-                st.warning("Newest hour: weather unavailable. Estimate and alert are withheld.")
-            elif latest.prediction_status == "provisional":
-                st.info(
-                    f"Newest hour: {int(latest.n_readings)}/12 readings. "
-                    "Provisional estimate; alerts withheld."
-                )
-            elif not alerts.empty:
-                st.warning(
-                    f"{len(alerts)} of the last {len(predictions)} monitored hours exceed the "
-                    "validation-calibrated error threshold. Inspect the residuals before interpretation."
-                )
-            else:
-                st.success("No threshold breaches in the displayed monitored hours.")
-            st.dataframe(
-                predictions[
-                    [
-                        "hour_utc",
-                        "avg_demand_mw",
-                        "expected_demand_mw",
-                        "demand_error_mw",
-                        "alert_threshold_mw",
-                        "n_readings",
-                        "prediction_status",
-                        "demand_alert",
-                    ]
-                ].head(12),
-                hide_index=True,
-                width="stretch",
-            )
-            st.caption(
-                "Alerts require 12 unique readings per hour. Threshold = 99th percentile of 2025 "
-                "validation errors. A residual alert is neither an incident diagnosis nor a trading signal."
-            )
+        alert_ui.render_monitoring(predictions, theme, historical=data.mode == "historical")
     with st.expander("Source health, timing & definitions", expanded=False):
         st.dataframe(data.sources, hide_index=True, width="stretch")
         st.caption(

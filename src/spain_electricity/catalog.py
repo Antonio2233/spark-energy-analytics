@@ -371,6 +371,8 @@ ATTRIBUTES = {
         "True when a complete hour exceeds the validation-calibrated absolute error threshold.",
     ),
     "prediction_status": ("", "missing_weather, provisional (fewer than 12 readings), or complete."),
+    "model_version": ("", "Demand pipeline used for this monitored hour: main or update."),
+    "model_train_until": ("", "Last training delivery date of the demand pipeline used for this hour."),
     "split": (
         "",
         "Chronological evaluation split: validation (2025), test (2026), or update (the hours from the "

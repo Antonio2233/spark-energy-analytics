@@ -21,7 +21,7 @@ from spain_electricity.features import (
     hourly_mean,
     national_weather,
 )
-from spain_electricity.models import load_metadata, predict_hours
+from spain_electricity.models import monitoring_config, predict_hours
 from spain_electricity.sources.open_meteo import read_current
 from spain_electricity.sources.ree_generation import parse_payload, with_utc
 from spain_electricity.storage import has_parquet
@@ -97,7 +97,7 @@ def monitoring_weather(spark: SparkSession, paths: DataPaths) -> DataFrame | Non
     )
 
 
-def _prediction_writer(paths: DataPaths, model: PipelineModel, threshold: float):
+def _prediction_writer(paths: DataPaths, model: PipelineModel, config: dict):
     def write(batch: DataFrame, batch_id: int) -> None:
         hours = batch.withColumnRenamed("window_start", "hour_utc")
         weather = monitoring_weather(batch.sparkSession, paths)
@@ -105,9 +105,13 @@ def _prediction_writer(paths: DataPaths, model: PipelineModel, threshold: float)
             hours = hours.withColumn("temperature_c", F.lit(None).cast("double"))
         else:
             hours = hours.join(weather, "hour_utc", "left")
-        predicted = predict_hours(hours, model, threshold)
+        predicted = (
+            predict_hours(hours, model, config["threshold"])
+            .withColumn("model_version", F.lit(config["version"]))
+            .withColumn("model_train_until", F.lit(config["train_until"]))
+        )
         predicted.write.mode("overwrite").parquet(
-            str(paths.stream_output / "hourly" / f"batch_id={batch_id}")
+            str(paths.stream_output / config["output"] / f"batch_id={batch_id}")
         )
 
     return write
@@ -147,10 +151,13 @@ def start_stream(
             .start()
         )
         queries.append(windows_query)
-        metadata = load_metadata(paths)
-        if metadata is not None:
+        config = monitoring_config(paths, live=stream_mode(paths) == "live")
+        if config is not None:
             try:
-                model = PipelineModel.load(str(paths.models / "demand" / "pipeline"))
+                model = PipelineModel.load(str(config["pipeline"]))
+                logger.info(
+                    "Demand monitoring uses %s, trained through %s", config["version"], config["train_until"]
+                )
             except Exception:
                 logger.exception("Demand model could not be loaded; continuing with readings and windows")
                 return queries
@@ -158,8 +165,14 @@ def start_stream(
                 window_metrics(readings, "1 hour")
                 .writeStream.queryName(f"{query_prefix}hourly_demand")
                 .outputMode("update")
-                .foreachBatch(_prediction_writer(paths, model, metadata["alert_threshold_mw"]))
-                .option("checkpointLocation", str(paths.checkpoints / "hourly_demand"))
+                .foreachBatch(_prediction_writer(paths, model, config))
+                .option(
+                    "checkpointLocation",
+                    str(
+                        paths.checkpoints
+                        / ("hourly_demand_update" if config["version"] == "update" else "hourly_demand")
+                    ),
+                )
                 .trigger(**trigger)
                 .start()
             )

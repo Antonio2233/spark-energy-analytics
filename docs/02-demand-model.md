@@ -60,8 +60,8 @@ The model is scored against two baselines on identical hours. An hour missing ei
 
 The saved report gives MAE, RMSE, R² and the bias (actual minus estimate). `data/models/demand/` holds:
 
-- the refit `PipelineModel`, the one the streaming job applies;
-- in `update/`, the update's `PipelineModel` and its November predictions, which also hold the 2021–2025 model's estimates for the same hours;
+- the refit `PipelineModel`, which replay monitoring applies;
+- in `update/`, the update's `PipelineModel`, which live monitoring applies, and its November predictions, which also hold the 2021–2025 model's estimates for the same hours;
 - candidate scores, paired metrics, feature weights and the audit;
 - evaluation predictions. Only the test ones come from the saved model; the validation ones come from the 2021–2024 fit.
 
@@ -134,7 +134,9 @@ Restart the streaming job after training:
 uv run python scripts/run_stream.py
 ```
 
-When a saved model exists, a third query starts. It aggregates unique 5-minute readings into 1-hour windows, with the same two-hour watermark and its own `hourly_demand` checkpoint. Each micro-batch joins weather, derives the same calendar features and applies the saved pipeline. The output goes to `data/stream/output/hourly/batch_id=N/`, and readers keep the latest version of each hour.
+When a saved model exists, a third query starts. It aggregates unique 5-minute readings into 1-hour windows, with the same two-hour watermark and its own checkpoint: `hourly_demand` for the main model or `hourly_demand_update` for the live update. Each micro-batch joins weather, derives the same calendar features and applies the saved pipeline. Replay/main output goes to `data/stream/output/hourly/batch_id=N/`. The live update uses `data/stream_live/output/hourly_update/batch_id=N/`; readers keep the latest version of each hour within its own sink.
+
+Live monitoring applies the saved update, trained through October 2026, and replay keeps the 2021–2025 model (`models.monitoring_config`). Nothing is refit when the stream starts; without a complete update, live falls back to the main model. Each output row records `model_version` and `model_train_until`. An already-running stream keeps the pipeline it loaded, so restart it after retraining.
 
 Weather sources:
 

@@ -81,7 +81,7 @@ def dataset_folders(data_paths: DataPaths) -> dict[str, Path]:
     folders = {name: data_paths.processed / name for name in views.DATASETS}
     folders["stream readings (5-minute)"] = data_paths.stream_output / "readings"
     folders["stream windows (15-minute)"] = data_paths.stream_output / "windows"
-    folders["stream hourly demand estimates"] = data_paths.stream_output / "hourly"
+    folders["stream hourly demand estimates"] = views.monitoring_output(data_paths)
     return folders
 
 
@@ -284,9 +284,9 @@ with history_tab:
             render_history(*selection)
 
 
-@st.fragment(run_every=timedelta(seconds=10))
+@st.fragment(run_every=timedelta(seconds=10) if source_selection.paths.stream_name is not None else None)
 def live_panel() -> None:
-    """Keep the selected source alive and refresh its isolated dashboard every ten seconds."""
+    """Refresh streaming sources every ten seconds; historical selections update on interaction."""
     connection = runtime_ui.connection_status(source_selection)
     if source_selection.real_time and not connection.ready:
         return
