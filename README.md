@@ -1,5 +1,7 @@
 # Electricity demand, generation mix and price in Spain with Spark
 
+[![CI](https://github.com/Antonio2233/spark-energy-analytics/actions/workflows/ci.yml/badge.svg)](https://github.com/Antonio2233/spark-energy-analytics/actions/workflows/ci.yml)
+
 Final project for the Big Data course (UMA Master's). We combine Red Eléctrica's data (demand, generation by technology and price) with weather and the natural gas price. With Spark ML we explain the hourly demand, generation mix and price from the 2021–2026 history. With Structured Streaming we follow the system in real time and raise alerts when it departs from what is expected.
 
 ## Documentation
@@ -76,7 +78,7 @@ uv run streamlit run app/streamlit_app.py
 
 This downloads a bounded sample of 96 days (248 files, about 16 MB on the first run) and builds hourly features. **Models** shows the saved full-history results: candidate validation scores, metrics against the baselines and the worst errors. Price models and KMeans are described in the Phase 2 section below. Kafka is out of scope.
 
-After training, restart `run_stream.py` to enable a third query with hourly demand estimates and validation-calibrated alerts in **Live**. Live mode uses captured weather; replay uses historical weather. Missing weather and incomplete hours never trigger alerts. See the [demand extension](docs/02-demand-model.md) for the measured accuracy and limitations.
+After training, restart `run_stream.py` to enable a third query with hourly demand estimates and validation-calibrated alerts in **Live**. Live mode applies the update trained through October 2026 with captured weather; replay applies the model refit on 2021–2025 with historical weather. Missing weather and incomplete hours never trigger alerts. See the [demand extension](docs/02-demand-model.md) for the measured accuracy and limitations.
 
 ### 1. History: download and ingest with Spark
 
@@ -134,7 +136,7 @@ Opens at <http://localhost:8501>, with five tabs. All times are UTC. Chart descr
 
 - **Data status:** rows and time range of every processed dataset, with its source; the attributes (columns) of each dataset; and what every variable and generation technology is, its unit, and where it comes from.
 - **History:** actual demand vs REE's forecast (both from REData, so they measure the same demand), the generation mix (one line per technology), and day-ahead price vs PVPC.
-- **Live:** the streamed 5-minute demand and the 15-minute windows. It shows today's data only while `capture_realtime.py` and `run_stream.py` are running; otherwise it shows the last replayed or captured readings, with a notice saying from which day and how to go live. Refreshes every 30 seconds, and warns in live mode when no new reading arrives for 20 minutes.
+- **Live:** the Energy Desk. The sidebar chooses Historical, Replay or Real time, and Real time starts capture and streaming inside the app. It shows the latest reading, demand, generation mix, prices and weather, the streamed 5-minute demand and 15-minute windows, the hourly model estimate against actual demand and the anomaly-control panel. It refreshes every 10 seconds in Real time and Replay, and warns when no new observation arrives for 20 minutes.
 - **Analysis:** daily demand against temperature (working days apart from weekends and holidays), and the correlation between hourly variables with its value on every cell.
 - **Models:** demand, price and renewable share, each with its validation candidates, its scores against its baselines (REE's peninsular forecast and the same hour the day before), one month of held-out predictions, the largest errors and the feature weights; then the KMeans day types, named by inference. A **Model version** selector switches between the model refit on 2021–2025 (tested on 2026) and the update refit through October 2026 (tested on November 2026). Live also shows hourly model estimates when the model-enabled stream is running.
 
@@ -158,6 +160,8 @@ uv run pytest -m "not integration"   # unit tests
 uv run pytest -m integration         # end-to-end Spark, streaming and UI tests
 ```
 
+GitHub Actions runs Ruff and both test sets on every pull request and every push to `main` (`.github/workflows/ci.yml`).
+
 ## Layout
 
 - `src/spain_electricity/`: package code (sources, features, capture, streaming, views for the UI data, charts for the UI charts, catalog for what each series means).
@@ -176,4 +180,4 @@ The Models tab includes the demand, price and renewable-share regressions, featu
 uv run python scripts/train_models.py            # all four models; --models selects some
 ```
 
-On 2026-11-24 the four models took about 7 minutes on 12 cores: demand 160 s, price 154 s and renewable share 99 s, each including its update through October 2026. For a quick experiment on the seasonal sample instead, run `scripts/prepare_phase2.py` after `prepare_demand.py`; it requests only the 24 price months and six annual gas references the sample needs. See [demand model](docs/02-demand-model.md) and [Phase 2 models](docs/04-phase-2-models.md) for features, temporal evaluation, measured results, units, DST handling, limitations and `notebooks/02_models.ipynb`.
+On 2026-11-24, on 12 cores, the saved models took 185 s for demand, 154 s for price and 99 s for renewable share, each including its update through October 2026; all four take about 7 minutes. For a quick experiment on the seasonal sample instead, run `scripts/prepare_phase2.py` after `prepare_demand.py`; it requests only the 24 price months and six annual gas references the sample needs. See [demand model](docs/02-demand-model.md) and [Phase 2 models](docs/04-phase-2-models.md) for features, temporal evaluation, measured results, units, DST handling, limitations and `notebooks/02_models.ipynb`.

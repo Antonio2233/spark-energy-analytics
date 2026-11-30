@@ -6,7 +6,7 @@ Big Data, UMA Master's · 3 November 2026
 
 We analyze the Spanish electricity system with Red Eléctrica's (REE) open data: demand every 5 minutes, generation by technology (wind, solar, nuclear, hydro, combined-cycle gas…) and the market price. We combine it with two sources that can explain it: weather (temperature, wind and solar radiation, from Open-Meteo) and the natural gas price on the Iberian market (MIBGAS).
 
-The **ML** part explains and predicts using the 2021–2026 history. The **streaming** part follows the system in real time and applies the trained models.
+The **ML** part explains and predicts using the 2021–2026 history. The **streaming** part follows the system in real time and applies the trained demand model hourly.
 
 ## Motivation
 
@@ -43,16 +43,18 @@ The **ML** part explains and predicts using the 2021–2026 history. The **strea
 - Correlation analysis (`pyspark.ml.stat.Correlation`) and visualizations built from aggregates computed in Spark.
 - Spark ML pipelines (`VectorAssembler`, `OneHotEncoder`, `StandardScaler`, model), tuned with `ParamGridBuilder` on a temporal validation set:
   - Hourly demand regression from temperature, hour, day of week, month and holidays. A linear regression, whose coefficients can be read, is compared with Random Forest and GBT. The target is the peninsular demand of the 5-minute feed, and the baseline to beat is REE's own peninsular forecast. The 28 April 2025 blackout is excluded from training and validation.
-  - Hourly price regression from the gas price, the renewable share, demand and hour.
-  - KMeans on the 24-hour curve of each day to find day types: cold winter day, hot summer day, windy day, sunny day.
+  - Hourly price regression from the gas price, the renewable share, demand and hour, with the Iberian exception as a regime.
+  - Hourly renewable-share regression from wind at 100 m, solar radiation, demand, hour and month.
+  - KMeans on the 24-hour curve of each day to find day types. The selected k = 3 groups are weekends or holidays, cool working days and warm working days.
+  - Each regression is also refit through October 2026 and compared with the 2021–2025 model on November 2026 (see the final report section below).
 - Temporal validation: train on 2021–2024, validate on 2025 and test on 2026.
 
 ## Streaming part (Structured Streaming)
 
 - A script downloads REE's and Open-Meteo's real-time data every 5 minutes into a folder, which Spark reads as a file source (the same pattern as in lab 1).
-- Spark follows the system every 5 minutes: the renewable share and the deviation between actual demand and REE's forecast.
-- At the same time it aggregates the readings into 1-hour windows and compares them with the demand the hourly model expects for that hour, computed from the current temperature and the calendar. The stream is joined with the latest gas price.
-- Alerts are raised for a demand peak, an hour that departs from what was expected, or a large gas share in the mix.
+- Spark follows the system every 5 minutes: demand, the generation mix and the renewable share, as readings and 15-minute windows.
+- At the same time it aggregates the readings into 1-hour windows and compares them with the demand the hourly model expects for that hour, computed from the current temperature and the calendar. Live capture uses the update refit through October 2026; replay uses the model refit on 2021–2025. Gas and prices are joined beside the stream, in the Energy Desk.
+- Alerts flag complete hours whose demand departs from the model's estimate by more than the 2025 residual threshold. Incomplete hours and hours without weather never alert.
 - **Replay mode:** the history is replayed as if it were a stream, to validate the results and to demo without depending on the network.
 
 ## Architecture
@@ -67,18 +69,20 @@ flowchart LR
     REE --> DL[Download script<br/>every 5 min]
     OM --> DL
     DL --> SS[Structured Streaming<br/>windows and joins]
-    MG --> SS
+    MG -.->|joined in the dashboard| OUT
     MOD --> SS
     SS --> OUT[Alerts and dashboard]
 ```
 
-## Planned extensions
+## Extensions
 
 - Integration of several sources: REE, Open-Meteo, MIBGAS and calendar.
 - File-based real-time ingestion; Kafka is out of scope by team decision.
-- Documented AI-assisted development: `AGENTS.md`, a Python guide with unit and integration tests, and GitHub Actions.
+- Documented AI-assisted development: `AGENTS.md`, a Python guide with unit and integration tests, and GitHub Actions (`.github/workflows/ci.yml`).
 
 ## Schedule
+
+Iterations 1–3 are complete; see the status section below.
 
 | Iteration | Dates | ML | Streaming |
 |---|---|---|---|
@@ -86,6 +90,21 @@ flowchart LR
 | 2 | 10–17 Nov | Features (temperature, calendar, renewable share); demand and price pipelines; KMeans | Join with temperature and gas; apply a first model |
 | 3 | 17–24 Nov | Validation and test on 2026; interpretation of results | Alerts and replay mode; tests and continuous integration |
 | Final | 24 Nov–1 Dec | Integration, demo and presentation | Integration, demo and presentation |
+
+## Status on 30 November 2026
+
+Iterations 1–3 are complete:
+
+- **Data:** the full 2021–2026 history in Spark, through 23 November 2026 (51,672 hours).
+- **ML:** demand, price and renewable-share regressions, selected on 2025 and tested once on 2026 against their baselines; an update of each, refit through October 2026 and compared on November 2026; KMeans day types (k = 3).
+- **Streaming:** 5-minute readings, 15-minute windows and hourly demand estimates. Live applies the demand update and replay the 2021–2025 model; the anomaly-control panel shows the alerts. The acceptance checks are in `docs/03-energy-desk.md`.
+- **Quality:** 175 unit and 26 integration tests, Ruff and GitHub Actions.
+
+**Conclusion.** Demand in 2026 runs above every earlier year. Adding ten months of 2026 to training removes most of the price bias on November (−18.1 to −3.0 EUR/MWh), but barely moves the demand bias (+1,932 to +1,869 MW): temperature and calendar carry no level.
+
+**Next step, not implemented.** Give the demand model the recent level, for example the mean demand of the previous days. It changes the streaming contract, because live inference would need those days' readings.
+
+**Still to deliver on 1 December:** the final report, with the required comparison below, and the presentation with its demo.
 
 ## Final report: required content
 

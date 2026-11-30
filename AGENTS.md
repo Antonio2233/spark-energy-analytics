@@ -67,6 +67,7 @@ Do not reopen them unless the team asks.
 
 - Renewable share has its own explanatory regression, as requested by the team.
 - Kafka was ruled out by the team; keep file-based ingestion.
+- Next step, agreed and not implemented: give the demand model the recent level (for example the mean demand of the previous days). The update through October 2026 barely reduced the 2026 bias (+1,932 to +1,869 MW on November). It changes the streaming contract, because live inference would need those days' readings.
 
 ## Data sources
 
@@ -144,6 +145,7 @@ final_project/
 ├── README_MAC.md             native macOS setup and launch
 ├── pyproject.toml            dependencies, managed with uv
 ├── uv.lock                   exact versions; versioned
+├── .github/workflows/ci.yml  GitHub Actions: Ruff, unit and integration tests
 ├── docs/plan.md              project plan
 ├── docs/01-how-it-works.md   phase 1 explained: scripts, datasets, streaming job, UI
 ├── docs/02-demand-model.md   demand model, baselines and hourly monitoring
@@ -214,7 +216,7 @@ The Energy Desk adds `desk.py`, `desk_ui.py`, `runtime_ui.py` and `live_runtime.
 - Price and renewable share use t-24h persistence baselines and include valid negative prices and renewable shares above one. Candidate selection uses 2025 only.
 - Every regression report has the same shape: `label`, `unit`, `baselines`, `evaluation` (validation and test, model and baselines on the same hours), `split_hours`, `refit`, `update`, `features` and `weight_kind`. `model_results.py` and the Models tab read the three the same way.
 - The demand model retains the 18/22 C degree-hour bases used by its saved pipeline. Do not change serving features without refitting the model.
-- Phase 3 requires the user's explicit instruction and is not started by completing these tasks.
+- Phase 3 is implemented: the update models, live monitoring with the demand update, the anomaly-control panel and continuous integration. The recent demand level as a demand-model input is the agreed next step and is not implemented (see Open decisions).
 - Searches: the three regressions loop the same `ParamGridBuilder` grids (`models.GRIDS`): linear regression (6 maps), Random Forest (2) and GBT (4). Each refits its winner on every valid 2021–2025 hour and is tested once on 2026. Demand is scored against REE's peninsular forecast and the same hour 24 h earlier; price and renewable share against the same hour 24 h earlier. Price adds a gas × Iberian-exception interaction, and renewable share uses demand, its denominator, as an input.
 - Update: each regression also refits its winner on every valid hour before `models.UPDATE_CUTOFF` and saves it in `data/models/<name>/update/` (pipeline and predictions), with the report key `update`. It is scored beside the 2021–2025 model on the same paired hours. Without at least 24 such hours, the update is skipped and its folder removed. The Models tab switches between both versions.
 
@@ -258,7 +260,7 @@ The Energy Desk adds `desk.py`, `desk_ui.py`, `runtime_ui.py` and `live_runtime.
 - **Capture:** the script writes each download to a temporary file and renames it when done, so Spark never reads a half-written file. The name carries the UTC timestamp.
 - **Windows:** `withWatermark` before every windowed aggregation. `window(ts_utc, "15 minutes")` for monitoring and `window(ts_utc, "1 hour")` for the hourly model.
 - **Checkpoints:** one `checkpointLocation` per query, in `data/stream/checkpoints/<query>/`.
-- **Joins:** stream-static joins with the gas price and the forecast, and `model.transform()` on the streaming DataFrame.
+- **Joins:** a stream-static join with the hourly weather (captured in live mode, processed history in replay), and `model.transform()` on each micro-batch. Gas and prices are joined beside the stream, when the Energy Desk is served.
 - **Triggers:** `trigger(processingTime="30 seconds")` by default (`run_stream.py --trigger`), and `trigger(availableNow=True)` with `--available-now` and in tests.
 - **Sinks:** `foreachBatch` when writing to several of them.
 - **Ingestion:** keep the existing file source; Kafka is out of scope.
@@ -290,16 +292,18 @@ The Energy Desk adds `desk.py`, `desk_ui.py`, `runtime_ui.py` and `live_runtime.
   - the price moving from hourly to quarter-hourly.
 - **Commands:** `uv run pytest -m "not integration"` and `uv run pytest -m integration`.
 
-## Continuous integration (iteration 3)
+## Continuous integration
 
-GitHub Actions in `.github/workflows/ci.yml`, with these steps:
+GitHub Actions runs `.github/workflows/ci.yml` on every pull request and on every push to `main`:
 
 1. `actions/checkout`.
 2. `actions/setup-java` (Temurin 21).
-3. `astral-sh/setup-uv`.
+3. `astral-sh/setup-uv`, which installs Python 3.13 from `.python-version`.
 4. `uv sync --locked`.
 5. `uv run ruff check .` and `uv run ruff format --check .`.
-6. Unit and integration tests.
+6. `uv run pytest -m "not integration"`, then `uv run pytest -m integration`.
+
+The checkout carries no data except `data/models/`, so every test must pass without downloads. On 2026-11-30 these steps passed locally: 175 unit and 26 integration tests.
 
 ## uv commands
 

@@ -17,7 +17,7 @@ For a quick experiment without the full download, `scripts/prepare_demand.py` an
 
 Saved models and small result artifacts live in `data/models/<name>/` and are versioned. A checkout can inspect results in Models and run `notebooks/02_models.ipynb` without downloading history or retraining. Historical views and the Energy Desk still need the downloaded and ingested data.
 
-The price and renewable-share models are explanatory batch models: this phase adds no live inference for them. The demand model remains the one used in streaming.
+The price and renewable-share models are explanatory batch models: this phase adds no live inference for them. The demand model remains the one used in streaming: live monitoring applies its update, and replay the model refit on 2021–2025.
 
 ## Hourly table
 
